@@ -193,7 +193,7 @@ function rAFLoop(options = {}) {
         }
     })
 
-    const endAnimation = frame(function(timestamp){
+    const endAnimation = frame(timestamp => {
         offsetTimestamp = timestamp
         finish(endReason)
     })
