@@ -168,7 +168,7 @@ function rAFLoop(options = {}) {
     // After first call, decide to keep running or hide stim based on timestamp.
     const tick = frame(timestamp => {
         const predictedFrameInterval = getFrameInterval(timestamp - timestamps[timestamps.length - 2])
-        if(!(isPositiveNumber(predictedFrameInterval) && Number.isFinite(predictedFrameInterval))) throw Error('frameIntervalEstimate must give a positive number')
+        if(!(isPositiveNumber(predictedFrameInterval) && Number.isFinite(predictedFrameInterval))) throw Error(`Frame Interval Estimation failed on value: ${predictedFrameInterval} - is it a positive number? clock may be coarsened by browser.`)
 
         //Show for another frame if waiting lands closer to duration (with stopFramesAhead = 1.5),
         const timeOnScreen = timestamp - timestamps[1] // frame 1 = earliest onset (model)
