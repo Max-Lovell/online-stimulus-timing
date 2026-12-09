@@ -30,7 +30,7 @@
  * @param {function(FrameInfo): void} [options.onFrame] - called in every frame callback except the offset frame.
  * @param {function(): void} [options.hide] - called in the hide frame callback. Can use onFrame instead.
  * @param {function(RAFLoopResult): void} [options.onFinish] - called after 'duration', 'ended' or 'error'. Not called after cancel(), which returns the result instead.
- * @param {number|function(number): number} [options.frameIntervalEstimate] - ms, or a function given the latest frame interval that returns ms.
+ * @param {number|Array.<number>|function(number): number} [options.frameIntervalEstimate] - ms, array of frame intervals, or a function given the latest frame interval that returns ms.
  *     Recommended. Without it, the lower median of this trial's intervals is used.
  *     measure the estimate on the participant's machine, e.g. the median of rAF intervals in a short pre-block, and never hard-code 1000/60.
  * @param {'nearest'|'up'|'down'} [options.rounding='nearest'] - 'up' = never shorter, 'down' = never longer, both within tolerance.
@@ -57,7 +57,7 @@ function rAFLoop(options = {}) {
         onFrame, // function, optional - can use show() and hide() instead. receives {frameNumber, timestamp, elapsed, hide}.
         hide, // function, optional - can use onFrame instead
         onFinish, // function, optional, can just use show() and hide(). receives `result = getResult()`. not called after cancel()
-        frameIntervalEstimate, // this is either a number or a function which receives the previous inter-frame-interval
+        frameIntervalEstimate, // this is either a number or array of previous frame intervals, or a function which receives the previous inter-frame-interval
         rounding = 'nearest', // 'nearest' (recommended, default) 'up' never shorter, 'down' never longer, both within tolerance.
         tolerance = 1 // ms: how far short ('up') or over ('down', negated in this case) of duration is accepted. Ignored (0) for 'nearest'.
     } = options
@@ -65,9 +65,15 @@ function rAFLoop(options = {}) {
     // TYPES
     const isOptionalFunction = f => f === undefined || typeof f === 'function'
     const isPositiveNumber = x => typeof x === 'number' && x > 0 // x > 0 rejects NaN
+    const isFinitePositiveNumber = x => Number.isFinite(x) && x > 0
+    const isFinitePositiveNumberArray = x => Array.isArray(x) && x.every(isFinitePositiveNumber) && x.length > 0
     // TODO: default duration to Infinity? if(duration === undefined) duration = Infinity
     if(!isPositiveNumber(duration)) throw TypeError('duration must be a positive number or Infinity')
-    if(!(isOptionalFunction(frameIntervalEstimate) || (Number.isFinite(frameIntervalEstimate) && frameIntervalEstimate > 0))) throw TypeError('frameIntervalEstimate must be a positive number or a function')
+    if(!(
+        isOptionalFunction(frameIntervalEstimate) ||
+        isFinitePositiveNumber(frameIntervalEstimate) ||
+        isFinitePositiveNumberArray(frameIntervalEstimate)
+    )) throw TypeError('frameIntervalEstimate must be a positive number, array of positive numbers, or a function')
     for(const [name, f] of Object.entries({show, onFrame, hide, onFinish})) {
         if(!isOptionalFunction(f)) throw TypeError(`${name} must be a function`)
     }
@@ -83,15 +89,22 @@ function rAFLoop(options = {}) {
     const stopFramesAhead = rounding === 'down' ? 2 : rounding === 'up' ? 1 : 1.5;
     const toleranceOffset = rounding === 'down' ? -tolerance : rounding === 'up' ? tolerance : 0;
 
-
     // INTERVALS -----
     // Median is a fallback function if one isn't provided.
-    function median(interval){
-        // TODO: Fill with the pre-block intervals if number (how many?) before the first tick - needs separate arg?
-        // insert into array
+    function addInterval(interval) {
         const index = frameIntervals.findIndex((ifi) => ifi>interval)
         index === -1 ? frameIntervals.push(interval) : frameIntervals.splice(index, 0, interval) // -1 on splice adds as second to last
-        // Pick lower of two values in an even length array median, as missed frames only extend times
+    }
+
+    // initialise frame intervals array if array is passed in
+    if(isFinitePositiveNumberArray(frameIntervalEstimate)){
+        frameIntervalEstimate.forEach(addInterval)
+    }
+
+    function median(interval){
+        // insert into array
+        addInterval(interval)
+         // Pick lower of two values in an even length array median, as missed frames only extend times
         return frameIntervals[Math.floor((frameIntervals.length-1)/2)];
     }
 
