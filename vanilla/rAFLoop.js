@@ -16,7 +16,9 @@
  * @property {number|null} endTime - first frame timestamp after hide() (model). null when the offset frame wasn't timestamped (cancel, error), or end() before the first frame
  * @property {number} framesDrawn - frames the loop committed to showing
  * @property {number[]} timestamps - raw rAF timestamps: [show frame, tick frames..., offset frame]
+ * @property {number[]} callbackStartTimes - performance.now() at the start of each callback, same index as timestamps. Excludes rendering
  * @property {number[]} callbackEndTimes - performance.now() at the end of each callback, same index as timestamps. Excludes rendering
+ * @property {number[]} postRenderTimes - performance.now() at the end of each render cycle through a MessageChannel, same index as timestamps. Main-thread cost of frame, doesn't say if made deadline. may be shorter after cancel()
  * @property {boolean} hidden - the hide frame was drawn. hidden && endTime === null: hide() ran but its offset frame wasn't timestamped
  * @property {string|null} error
  */
@@ -86,15 +88,15 @@ function rAFLoop(options = {}) {
     if(!['down','nearest','up'].includes(rounding)) throw TypeError("rounding must be one of: 'nearest' (recommended default), 'down', or 'up'")
     if(!(Number.isFinite(tolerance) && tolerance >= 0)) throw TypeError('tolerance must be a number ≥ 0 (ms)')
 
-
     // GLOBALS -----
     let finished = false, frameNumber = 0, animationId = null, result = null,
         cancelled = false, hidden= false, endRequested = false,
         endReason = null, offsetTimestamp = null
-    const timestamps = [], frameIntervals = [], callbackEndTimes = []
+    const timestamps = [], frameIntervals = [], callbackStartTimes = [], callbackEndTimes = [], postRenderTimes = []
     // calculated defaults
     const stopFramesAhead = rounding === 'down' ? 2 : rounding === 'up' ? 1 : 1.5;
     const toleranceOffset = rounding === 'down' ? -tolerance : rounding === 'up' ? tolerance : 0;
+
 
     // INTERVALS -----
     // Median is a fallback function if one isn't provided.
@@ -122,6 +124,34 @@ function rAFLoop(options = {}) {
         return median(interval);
     }
 
+    // Post-render message timer
+
+    // MessageChannel is for talking to iFrames, but like React, we use it here to run a task ASAP after rendering.
+        // returns when the main thread finished the frame and hands over to the browser's compositor
+        // Not necessarily paint time: frame might not make deadline, and rasterising/compositing are on other threads/GPU
+        // upper bound - tasks queued earlier (input events, timers), run first.
+    // Alternatives: requestIdleCallback might not run. setTimeout(0) - browsers can intentionally delay timers
+        // Microtasks (queueMicrotask, Promise.then) run before style/layout/paint, so same as callbackEndTimes.
+    const channel = new MessageChannel()
+
+    function closePort() {
+        channel.port1.onmessage = null
+        channel.port1.close()
+    }
+
+    function onMessage(e) {
+        const data = e.data
+        if (data === 'finish') {              // posted by finish(); every frame's value is already in
+            closePort()
+            if (onFinish && !cancelled) onFinish(result)
+            return
+        }
+        // Note avoided e.timeStamp incase browser implementations vary - this keeps same as other arrays
+        postRenderTimes[data] = performance.now()
+    }
+
+    channel.port1.onmessage = onMessage // setting onmessage starts the port
+
 
     // END -----
     function stop(){
@@ -138,7 +168,9 @@ function rAFLoop(options = {}) {
                 endTime: offsetTimestamp, // null when the offset frame wasn't timestamped (cancel, error, or end() before the first frame)
                 framesDrawn: frameNumber,
                 timestamps,
+                callbackStartTimes,
                 callbackEndTimes, // Doesn't include rendering, just a performance.now() call at the end of the callback.
+                postRenderTimes,
                 reason, // 'duration' | 'ended' | 'cancelled' | 'error'
                 hidden, // if the hide frame was drawn
                 error
@@ -150,10 +182,9 @@ function rAFLoop(options = {}) {
     function finish(reason, error=null){
         if(finished) return
         stop()
-        const data = getResult(reason, error)
-        setTimeout(() => {
-            if (onFinish && !cancelled) onFinish(data) // Cancelled returns data directly, caller has control
-        }, 0)
+        getResult(reason, error)
+        // via the port, not setTimeout, so it runs after every frame's postRenderTime
+        channel.port2.postMessage('finish')
     }
 
 
@@ -162,14 +193,18 @@ function rAFLoop(options = {}) {
     function frame(step){
         return timestamp => {
             if(finished) return
+
+            // Timestamps
+            callbackStartTimes.push(performance.now())
             timestamps.push(timestamp)
+            channel.port2.postMessage(timestamps.length - 1)
             try { // try/catch incase user callbacks error
                 step(timestamp)
             } catch(error) { // log, finish, pass result back
                 console.error(error)
                 finish('error', String(error)) // the stimulus is left as it is - the caller decides, via onFinish
             } finally {
-                // Note slightly confusing order of events - runs before the final onFinish(data) in finish() runs due to setTimeout(,0)
+                // Note slightly confusing order of events - onFinish runs later, from the port's 'finish' message, after this frame's rendering
                 callbackEndTimes.push(performance.now())
             }
         }
@@ -226,6 +261,7 @@ function rAFLoop(options = {}) {
     function cancel() {
         cancelled = true
         stop()
+        closePort() // late values won't change a result the caller already holds
         return getResult('cancelled')
     }
 
