@@ -53,7 +53,7 @@ function rAFLoop(options = {}) {
     if(typeof options !== 'object' || options === null) throw TypeError('rAFLoop takes one options object, e.g. rAFLoop({duration: 50, show, hide})')
     const unknown = Object.keys(options).filter(key => !knownOptions.includes(key))
     if(unknown.length) throw TypeError(`rAFLoop: unknown option ${unknown.join(', ')}. Options are: ${knownOptions.join(', ')}`)
-    const {
+    let {
         duration, // number, ms. use end() to end trial if using Infinity.
         show, // function, optional - can use onFrame instead
         onFrame, // function, optional - can use show() and hide() instead. receives {frameNumber, timestamp, elapsed, hide}.
@@ -64,8 +64,12 @@ function rAFLoop(options = {}) {
         tolerance = 1 // ms: how far short ('up') or over ('down', negated in this case) of duration is accepted. Ignored (0) for 'nearest'.
     } = options
 
+    // Defaults on null or undefined
+    rounding = rounding === null || rounding === undefined ? 'nearest' : rounding
+    tolerance = tolerance === null || tolerance === undefined ? 1 : tolerance
+
     // TYPES
-    const isOptionalFunction = f => f === undefined || typeof f === 'function'
+    const isOptionalFunction = f => f === undefined || f === null || typeof f === 'function'
     const isPositiveNumber = x => typeof x === 'number' && x > 0 // x > 0 rejects NaN
     const isFinitePositiveNumber = x => Number.isFinite(x) && x > 0
     const isFinitePositiveNumberArray = x => Array.isArray(x) && x.every(isFinitePositiveNumber) && x.length > 0
