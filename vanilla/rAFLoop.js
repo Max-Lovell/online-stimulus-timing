@@ -13,7 +13,7 @@
  * @typedef {Object} RAFLoopResult
  * @property {'duration'|'ended'|'cancelled'|'error'} reason
  * @property {number|null} earliestOnset - first frame timestamp after show() (model)
- * @property {number|null} endTime - first frame timestamp after hide() (model). null when the offset frame wasn't timestamped (cancel, error)
+ * @property {number|null} endTime - first frame timestamp after hide() (model). null when the offset frame wasn't timestamped (cancel, error), or end() before the first frame
  * @property {number} framesDrawn - frames the loop committed to showing
  * @property {number[]} timestamps - raw rAF timestamps: [show frame, tick frames..., offset frame]
  * @property {number[]} callbackEndTimes - performance.now() at the end of each callback, same index as timestamps. Excludes rendering
@@ -222,10 +222,11 @@ function rAFLoop(options = {}) {
     // MANUAL END FUNCTIONS -----
     // Stop now and hand control to the caller. hide() and onFinish() not called, endTime is null
     // hidden exists to report if hide() has already run for this caller.
+    // Note: when cancelling from inside onFrame, read the result after the callback returns.
     function cancel() {
         cancelled = true
         stop()
-        return getResult('cancelled') // consider calling onFinish(result) here
+        return getResult('cancelled')
     }
 
     // End early through the normal path: hide() runs in the next frame callback and the offset frame is timestamped
