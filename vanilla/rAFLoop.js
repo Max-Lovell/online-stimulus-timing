@@ -1,5 +1,6 @@
 // TODO: consider generalising to use requestVideoFrameCallback for videos too?
 // TODO: Allow to be chained to another trial - atm would leave a 2 frame blank between them
+// TODO: composited/non-composited WAAPI, OffscreenCanvas in a worker
 /**
  * @typedef {Object} FrameInfo
  * @property {number} frameNumber - 0 = show() called, not yet on screen
@@ -87,6 +88,7 @@ function rAFLoop(options = {}) {
         cancelled = false, hidden= false, endRequested = false,
         endReason = null, offsetTimestamp = null
     const timestamps = [], frameIntervals = [], callbackEndTimes = []
+    // calculated defaults
     const stopFramesAhead = rounding === 'down' ? 2 : rounding === 'up' ? 1 : 1.5;
     const toleranceOffset = rounding === 'down' ? -tolerance : rounding === 'up' ? tolerance : 0;
 
@@ -129,12 +131,12 @@ function rAFLoop(options = {}) {
         if(!result) {
             result = {
                 earliestOnset: timestamps[1] ?? null,
-                endTime: offsetTimestamp, // null unless the offset frame was timestamped (cancel, error)
+                endTime: offsetTimestamp, // null when the offset frame wasn't timestamped (cancel, error, or end() before the first frame)
                 framesDrawn: frameNumber,
                 timestamps,
                 callbackEndTimes, // Doesn't include rendering, just a performance.now() call at the end of the callback.
                 reason, // 'duration' | 'ended' | 'cancelled' | 'error'
-                hidden, // if hide() function was called
+                hidden, // if the hide frame was drawn
                 error
             }
         }
@@ -157,13 +159,13 @@ function rAFLoop(options = {}) {
         return timestamp => {
             if(finished) return
             timestamps.push(timestamp)
-            try {
+            try { // try/catch incase user callbacks error
                 step(timestamp)
-            } catch(error) {
+            } catch(error) { // log, finish, pass result back
                 console.error(error)
                 finish('error', String(error)) // the stimulus is left as it is - the caller decides, via onFinish
             } finally {
-                // Note this can present a confusing order of events, but will run before the final onFinish(data) in finish() runs
+                // Note slightly confusing order of events - runs before the final onFinish(data) in finish() runs due to setTimeout(,0)
                 callbackEndTimes.push(performance.now())
             }
         }
@@ -186,7 +188,7 @@ function rAFLoop(options = {}) {
 
         //Show for another frame if waiting lands closer to duration (with stopFramesAhead = 1.5),
         const timeOnScreen = timestamp - timestamps[1] // frame 1 = earliest onset (model)
-        // So: frames shown = ceil(duration / IFI − (stopFramesAhead − 1))
+        // So: frames shown = ceil(duration / IFI − (stopFramesAhead − 1)), although tolerance affects rounding if provided.
         const durationReached = !(timeOnScreen + predictedFrameInterval * stopFramesAhead + toleranceOffset < duration)
         const keepShowing = !durationReached && !endRequested
 
