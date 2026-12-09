@@ -12,11 +12,11 @@
  * @typedef {Object} RAFLoopResult
  * @property {'duration'|'ended'|'cancelled'|'error'} reason
  * @property {number|null} earliestOnset - first frame timestamp after show() (model)
- * @property {number|null} endTime - first frame timestamp after hide() (model). null unless the offset frame was timestamped (cancel, error)
+ * @property {number|null} endTime - first frame timestamp after hide() (model). null when the offset frame wasn't timestamped (cancel, error)
  * @property {number} framesDrawn - frames the loop committed to showing
  * @property {number[]} timestamps - raw rAF timestamps: [show frame, tick frames..., offset frame]
  * @property {number[]} callbackEndTimes - performance.now() at the end of each callback, same index as timestamps. Excludes rendering
- * @property {boolean} hidden - hide() has run. hidden && endTime === null: hide() ran but its offset frame wasn't timestamped
+ * @property {boolean} hidden - the hide frame was drawn. hidden && endTime === null: hide() ran but its offset frame wasn't timestamped
  * @property {string|null} error
  */
 
@@ -33,12 +33,13 @@
  * @param {number|Array.<number>|function(number): number} [options.frameIntervalEstimate] - ms, array of frame intervals, or a function given the latest frame interval that returns ms.
  *     Recommended. Without it, the lower median of this trial's intervals is used.
  *     measure the estimate on the participant's machine, e.g. the median of rAF intervals in a short pre-block, and never hard-code 1000/60.
- * @param {'nearest'|'up'|'down'} [options.rounding='nearest'] - 'up' = never shorter, 'down' = never longer, both within tolerance.
+ * @param {'nearest'|'up'|'down'} [options.rounding='nearest'] - 'up' = never shorter, 'down' = never longer, both within tolerance, and at least 1 frame.
  *     With steady frames of interval F, frames shown = ceil(duration / F - 0.5) for 'nearest'.
  * @param {number} [options.tolerance=1] - ms. How far short ('up') or over ('down') of duration is accepted. Ignored for 'nearest'.
  *     Keep it well under half a frame (8.3 ms at 60 Hz).
  * @returns {{cancel: function(): RAFLoopResult, end: function(): void}}
- *     cancel(): stop now and take over; returns the result. end(): hide on the next frame, then finish as normal with reason 'ended'.
+ *     cancel(): stop now and take over; returns the result.
+ *     end(): hide on the next frame, then finish as normal with reason 'ended', or 'duration' if duration was reached.
  *     call cancel()/end() from onFrame or outside the loop, not from inside show()/hide()
  * @throws {TypeError} if an option is unknown or invalid.
  */
