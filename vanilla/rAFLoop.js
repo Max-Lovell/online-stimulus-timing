@@ -14,6 +14,7 @@
  * @property {'duration'|'ended'|'cancelled'|'error'} reason
  * @property {number|null} earliestOnset - first frame timestamp after show() (model)
  * @property {number|null} endTime - first frame timestamp after hide() (model). null when the offset frame wasn't timestamped (cancel, error), or end() before the first frame
+ * @property {number|null} recordedDuration - recorded duration of display calculated as endTime - earliestOnset (model). null when endTime is null.
  * @property {number} framesDrawn - frames the loop committed to showing
  * @property {number[]} timestamps - raw rAF timestamps: [show frame, tick frames..., offset frame]
  * @property {number[]} callbackStartTimes - performance.now() at the start of each callback, same index as timestamps. Excludes rendering
@@ -129,7 +130,8 @@ function rAFLoop(options = {}) {
     // MessageChannel is for talking to iFrames, but like React, we use it here to run a task ASAP after rendering.
         // returns when the main thread finished the frame and hands over to the browser's compositor
         // Not necessarily paint time: frame might not make deadline, and rasterising/compositing are on other threads/GPU
-        // upper bound - tasks queued earlier (input events, timers), run first.
+        // Still runs before raster, compositing, GPU, swap at a vsync, scanout reaching photodiode's position, panel's response.
+        // upper bound - tasks queued earlier (input events, timers) run first.
     // Alternatives: requestIdleCallback might not run. setTimeout(0) - browsers can intentionally delay timers
         // Microtasks (queueMicrotask, Promise.then) run before style/layout/paint, so same as callbackEndTimes.
     const channel = new MessageChannel()
@@ -166,6 +168,7 @@ function rAFLoop(options = {}) {
             result = {
                 earliestOnset: timestamps[1] ?? null,
                 endTime: offsetTimestamp, // null when the offset frame wasn't timestamped (cancel, error, or end() before the first frame)
+                recordedDuration: offsetTimestamp !== null ? offsetTimestamp-timestamps[1] : null,
                 framesDrawn: frameNumber,
                 timestamps,
                 callbackStartTimes,
