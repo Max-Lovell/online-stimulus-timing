@@ -1,5 +1,3 @@
-
-// SCHEDULER
 function wait(ms) {
     return new Promise(function executor(resolve, reject) {
         setTimeout(resolve, ms);
@@ -29,11 +27,7 @@ async function runTimingMethods(){
 async function runDisplayMethods(){
     const waitTime = 500
     for (const method of Object.values(displayMethods)) { //https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/values#description
-        if(!(method.type && method.show && method.hide &&
-            typeof method.show === 'function' && typeof method.hide === 'function')) {
-            // TODO CSS.supports(property, value) and record which methods were skipped on that browser. Adding a property field to each entry makes this easy.
-            throw Error('Incomplete method entry')
-        }
+        validateDisplayMethod(method)
         console.log(method.name)
         resetCanvas(method.name)
         method.hide() // hide under same show method to prep
