@@ -176,3 +176,11 @@ const displayMethods = {
         } // or container.removeChild(canvas) - but could throw error
     }
 }
+
+function validateDisplayMethod(method){
+    if(!(method.type && method.show && method.hide &&
+        typeof method.show === 'function' && typeof method.hide === 'function')) {
+        // TODO CSS.supports(property, value) and record which methods were skipped on that browser. Adding a property field to each entry makes this easy.
+        throw Error('Incomplete method entry')
+    }
+}
